@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>🛡️ IDS 数据集仪表盘</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+
+    <style>
+        :root {
+            --bg-light: #f8f9fa;
+            --card-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+        }
+        body {
+            background-color: var(--bg-light);
+            font-family: 'Segoe UI', Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+        .navbar-brand {
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+        .card {
+            border: none;
+            box-shadow: var(--card-shadow);
+            margin-bottom: 1.5rem;
+            transition: transform 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+        }
+        .stat-card-icon {
+            font-size: 2.5rem;
+            opacity: 0.2;
+            position: absolute;
+            right: 20px;
+            top: 10px;
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+            overflow: hidden;
+        }
+        /* 表格样式优化 */
+        .table-wrapper {
+            max-height: 500px;
+            overflow: auto;
+            border: 1px solid #eee;
+        }
+        .table thead th {
+            position: sticky;
+            top: 0;
+            background: #fff;
+            z-index: 1;
+            box-shadow: 0 2px 2px -1px rgba(0,0,0,0.1);
+        }
+        /* 加载遮罩 */
+        #loading-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255,255,255,0.8);
+            z-index: 9999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            display: none; /* 默认隐藏 */
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+        <div class="container">
+            <a class="navbar-brand" href="#"><i class="bi bi-shield-lock-fill"></i> IDS 数据集分析平台</a>
+            <div class="d-flex">
+                {% if master_exists %}
+                <a href="/download_master" class="btn btn-outline-light btn-sm">
+                    <i class="bi bi-download"></i> 下载合并数据集
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </nav>
+
+    <div id="loading-overlay">
+        <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+
+    <div class="container">
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            {% for message in messages %}
+              <div class="alert alert-info alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+              </div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        <div class="row">
+            <div class="col-lg-4">
+                <div class="card h-100 border-primary">
+                    <div class="card-header bg-primary text-white">
+                        <i class="bi bi-cloud-upload"></i> 数据接入
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted small mb-3">上传 CSV 文件以追加到 Master 数据集（自动按 ID 去重）。</p>
+                        <form action="/upload" method="post" enctype="multipart/form-data" onsubmit="showLoading()">
+                            <div class="input-group mb-3">
+                                <input type="file" class="form-control" name="file" accept=".csv" required>
+                            </div>
+                            <div class="d-grid">
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="bi bi-plus-circle"></i> 上传并合并
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-8">
+                <div class="row g-3" id="stats-area">
+                    <div class="col-12">
+                        <div class="card h-100 d-flex align-items-center justify-content-center bg-light">
+                            <div class="text-center p-4">
+                                <h5 class="text-muted">暂无数据</h5>
+                                <p class="small">请在左侧上传 CSV 文件开始分析</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <hr class="my-4">
+
+        <div id="charts-section" style="display: none;">
+            <h4 class="mb-3 text-secondary"><i class="bi bi-bar-chart-line"></i> 可视化分析</h4>
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card">
+                        <div class="card-body">
+                            <div id="attackChart" class="chart-container"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card">
+                        <div class="card-body">
+                            <div id="protoChart" class="chart-container"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-body">
+                            <div id="durChart" class="chart-container"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <h4 class="mb-3 mt-4 text-secondary">
+                <i class="bi bi-table"></i> 数据预览
+                <button onclick="refreshPreview()" class="btn btn-sm btn-outline-secondary ms-2"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+            </h4>
+            <div class="card">
+                <div class="card-body p-0">
+                    <div id="preview" class="table-wrapper">
+                        </div>
+                </div>
+                <div class="card-footer text-muted small">
+                    仅展示前 10 条记录用于快速预览。
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="text-center py-4 text-muted small">
+        &copy; 2025 IDS Dashboard System
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+
+    <script>
+        // 工具函数：显示加载遮罩
+        function showLoading() {
+            document.getElementById('loading-overlay').style.display = 'flex';
+        }
+        function hideLoading() {
+            document.getElementById('loading-overlay').style.display = 'none';
+        }
+
+        async function fetchJSON(url) {
+            try {
+                const r = await fetch(url);
+                if (!r.ok) return null;
+                return r.json();
+            } catch (e) {
+                console.error("Fetch error:", e);
+                return null;
+            }
+        }
+
+        // 渲染统计卡片
+        async function renderStats() {
+            const sum = await fetchJSON('/api/summary');
+            const container = document.getElementById('stats-area');
+
+            if (!sum || !sum.ok) {
+                return; // 保持默认的空状态提示
+            }
+
+            // 显示图表区域
+            document.getElementById('charts-section').style.display = 'block';
+
+            // 动态生成卡片 HTML
+            container.innerHTML = `
+                <div class="col-md-4">
+                    <div class="card bg-success text-white h-100">
+                        <div class="card-body position-relative">
+                            <h6 class="card-title text-uppercase">总样本数 (Rows)</h6>
+                            <h2 class="display-6 fw-bold">${sum.n_rows.toLocaleString()}</h2>
+                            <i class="bi bi-database stat-card-icon"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card bg-info text-white h-100">
+                        <div class="card-body position-relative">
+                            <h6 class="card-title text-uppercase">特征维度 (Cols)</h6>
+                            <h2 class="display-6 fw-bold">${sum.n_cols}</h2>
+                            <i class="bi bi-grid-3x3 stat-card-icon"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="card bg-warning text-dark h-100">
+                        <div class="card-body position-relative">
+                            <h6 class="card-title text-uppercase">主要缺失列</h6>
+                            <div class="small fw-bold">${Object.keys(sum.top_nulls)[0] || '无'}</div>
+                            <div class="small">缺失数: ${Object.values(sum.top_nulls)[0] || 0}</div>
+                            <i class="bi bi-exclamation-triangle stat-card-icon"></i>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // 图表实例（用于 Resize）
+        let charts = {};
+
+        async function renderAttack() {
+            const data = await fetchJSON('/api/attack_counts');
+            if (!data) return;
+
+            const dom = document.getElementById('attackChart');
+            charts.attack = echarts.init(dom);
+
+            charts.attack.setOption({
+                title: { text: '攻击类型分布', left: 'left' },
+                tooltip: { trigger: 'item' },
+                legend: { orient: 'vertical', right: 10, top: 'center' },
+                color: ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de', '#3ba272', '#fc8452', '#9a60b4'],
+                series: [{
+                    name: 'Attack Type',
+                    type: 'pie',
+                    radius: ['40%', '70%'],
+                    avoidLabelOverlap: false,
+                    itemStyle: {
+                        borderRadius: 10,
+                        borderColor: '#fff',
+                        borderWidth: 2
+                    },
+                    label: { show: false, position: 'center' },
+                    emphasis: {
+                        label: { show: true, fontSize: '20', fontWeight: 'bold' }
+                    },
+                    data: data
+                }]
+            });
+        }
+
+        async function renderProto() {
+            const data = await fetchJSON('/api/proto_counts');
+            if (!data) return;
+
+            const dom = document.getElementById('protoChart');
+            charts.proto = echarts.init(dom);
+
+            charts.proto.setOption({
+                title: { text: '网络协议 Top 50', left: 'left' },
+                tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+                grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+                xAxis: {
+                    type: 'category',
+                    data: data.map(x=>x.name),
+                    axisLabel: { rotate: 45, interval: 0, fontSize: 10 }
+                },
+                yAxis: { type: 'value' },
+                series: [{
+                    name: 'Count',
+                    type: 'bar',
+                    data: data.map(x=>x.value),
+                    itemStyle: { color: '#73c0de' }
+                }]
+            });
+        }
+
+        async function renderDur() {
+            const data = await fetchJSON('/api/duration_hist');
+            const dom = document.getElementById('durChart');
+            charts.dur = echarts.init(dom);
+
+            if (!data || !data.bins || data.bins.length === 0) {
+                charts.dur.setOption({
+                    title: { text: '⚠️ 未检测到连接时长数据 (Duration)', left: 'center', top: 'middle', textStyle: { color: '#999' } }
+                });
+                return;
+            }
+
+            const bins = data.bins;
+            const counts = data.counts;
+            const labels = [];
+            for (let i=0; i<bins.length-1; i++){
+                labels.push((bins[i]).toFixed(1) + '-' + (bins[i+1]).toFixed(1));
+            }
+
+            charts.dur.setOption({
+                title: { text: '连接时长分布 (秒)', subtext: '已过滤 1%-99% 极端值' },
+                tooltip: { trigger: 'axis' },
+                xAxis: {
+                    type: 'category',
+                    data: labels,
+                    axisLabel: { interval: 'auto' }
+                },
+                yAxis: { type: 'value' },
+                series: [{
+                    type: 'bar',
+                    data: counts,
+                    itemStyle: { color: '#fac858' },
+                    barWidth: '90%'
+                }]
+            });
+        }
+
+        async function refreshPreview() {
+            const json = await fetchJSON('/api/preview?n=10');
+            const previewDiv = document.getElementById('preview');
+
+            if (!json || !json.ok || json.preview.length === 0) {
+                previewDiv.innerHTML = '<div class="p-3 text-center text-muted">暂无数据</div>';
+                return;
+            }
+
+            const rows = json.preview;
+            const headers = Object.keys(rows[0]);
+
+            let html = '<table class="table table-striped table-hover table-sm align-middle mb-0">';
+            html += '<thead class="table-light"><tr>';
+            html += '<th>#</th>'; // Index column
+            headers.forEach(h => html += `<th>${h}</th>`);
+            html += '</tr></thead><tbody>';
+
+            rows.forEach((r, idx) => {
+                html += '<tr>';
+                html += `<td class="text-muted">${idx+1}</td>`;
+                Object.values(r).forEach(v => {
+                    // 简单的截断处理，防止单元格过长
+                    let s = String(v);
+                    if (s.length > 50) s = s.substring(0, 50) + '...';
+                    html += `<td>${s}</td>`;
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+            previewDiv.innerHTML = html;
+        }
+
+        async function refreshAll() {
+            showLoading();
+            try {
+                await renderStats();
+                // 只有在有数据的情况下才渲染图表
+                if(document.getElementById('charts-section').style.display !== 'none') {
+                    await refreshPreview();
+                    await renderAttack();
+                    await renderProto();
+                    await renderDur();
+                }
+            } catch(e) {
+                console.error(e);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // 窗口大小改变时重绘图表
+        window.addEventListener('resize', function() {
+            Object.values(charts).forEach(chart => chart && chart.resize());
+        });
+
+        // 页面加载完毕执行
+        window.onload = refreshAll;
+
+    </script>
+</body>
+</html>
