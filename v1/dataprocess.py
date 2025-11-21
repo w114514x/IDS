@@ -16,7 +16,11 @@ def load_unsw_nb15(csv_path):
     df = pd.read_csv(csv_path)
 
     # ---------------- 2. 取出标签 ----------------
-    y = df["label"].astype(int).values  # 0 / 1
+    df["attack_cat"] = df["attack_cat"].fillna("Normal")
+
+    label_encoder = LabelEncoder()
+    y = label_encoder.fit_transform(df["attack_cat"])  # 转 0~9
+    print("📌 攻击类型映射：", dict(zip(label_encoder.classes_, range(len(label_encoder.classes_)))))
 
     # ---------------- 3. 删除不需要的列 ----------------
     drop_cols = ["id", "attack_cat", "label"]
@@ -60,8 +64,7 @@ class UNSWDataset(Dataset):
         return self.X[idx],self.y[idx]
 
 if __name__ == '__main__':
-    X, y, scaler, encoders=load_unsw_nb15(r"/IDS/UNSW-NB15/UNSW_NB15_training-set.csv")
-
+    X, y, scaler, encoders=load_unsw_nb15(r"E:\xxzl\cs\AI\pytorch\IDS\UNSW-NB15\UNSW_NB15_training-set.csv")
     train_dataset = UNSWDataset(X, y)
     train_loader = DataLoader(train_dataset, batch_size=128, shuffle=True,num_workers=2)
 

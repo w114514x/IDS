@@ -13,7 +13,7 @@ class CNN_LSTM_IDS(nn.Module):
         lstm_layers=1,
         bidirectional=True,
         dropout=0.4,
-        num_classes=2,          # 输出类别数（2 或 K）
+        num_classes=10,          # 输出类别数（2 或 K）
         use_batchnorm=True
     ):
         super().__init__()
