@@ -3,6 +3,9 @@ import torch
 from torch import nn
 from torch.nn.utils import clip_grad_norm_
 from torch.utils.data import DataLoader
+from torch.utils.tensorboard import SummaryWriter
+import os
+from datetime import datetime
 
 from IDS.v1.dataprocess import load_unsw_nb15,UNSWDataset
 from IDS.v1.module import CNN_LSTM_IDS
@@ -72,16 +75,61 @@ def train(net, train_iter,val_iter,lr, num_epochs,device=None, grad_clip=1.0, pr
     loss_fn=nn.CrossEntropyLoss()
     optimizer = torch.optim.SGD(net.parameters(), lr=lr)
     net.to(device)
+    
+    # 创建tensorboard日志目录
+    current_time = datetime.now().strftime("%Y%m%d_%H%M%S")
+    log_dir = f"logs/run_{current_time}"
+    writer = SummaryWriter(log_dir=log_dir)
+    
+    # 记录模型结构
+    dummy_input = torch.zeros(1, net.seq_len, net.in_channels).to(device)
+    writer.add_graph(net, dummy_input)
+    writer.add_text("Model Architecture", str(net))
+    
+    # 记录超参数
+    hparams = {
+        'lr': lr,
+        'batch_size': train_iter.batch_size,
+        'num_epochs': num_epochs,
+        'grad_clip': grad_clip,
+        'seq_len': net.seq_len,
+        'lstm_hidden': net.lstm_hidden,
+        'cnn_out': net.cnn_out,
+        'bidirectional': net.bidirectional
+    }
+    writer.add_hparams(hparams, {})
 
     for epoch in range(1, num_epochs + 1):
         avg_loss,accuracy,elapsed=train_epoch(net,train_iter,loss_fn,optimizer)
         val_loss,val_acc=evaluate(net, val_iter, loss_fn, device=device)
 
+        # 记录训练指标到tensorboard
+        writer.add_scalar('Loss/Train', avg_loss, epoch)
+        writer.add_scalar('Accuracy/Train', accuracy, epoch)
+        writer.add_scalar('Loss/Validation', val_loss, epoch)
+        writer.add_scalar('Accuracy/Validation', val_acc, epoch)
+        writer.add_scalar('Time/Epoch', elapsed, epoch)
+        
+        # 记录学习率
+        writer.add_scalar('Learning_Rate', optimizer.param_groups[0]['lr'], epoch)
+        
+        # 记录模型权重分布（每10个epoch）
+        if epoch % 10 == 0:
+            for name, param in net.named_parameters():
+                if param.requires_grad:
+                    writer.add_histogram(f'Weights/{name}', param, epoch)
+                    writer.add_histogram(f'Gradients/{name}', param.grad, epoch)
 
         if epoch % print_every == 0:
             print(f'Epoch {epoch}/{num_epochs} — loss {avg_loss:.4f}, train_acc {accuracy:.4f}, time {elapsed:.2f}s')
             print(f'val_loss {val_loss:.4f}, val_acc {val_acc:.4f}')
+            print(f'TensorBoard logs saved to: {log_dir}')
             torch.save(net.state_dict(), f"net_epoch_{epoch}_state_dict.pt")
+    
+    # 关闭writer
+    writer.close()
+    print(f"Training completed. TensorBoard logs saved to: {log_dir}")
+    print(f"To view logs, run: tensorboard --logdir={log_dir}")
 
 if __name__ == "__main__":
 
