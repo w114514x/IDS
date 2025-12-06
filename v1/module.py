@@ -56,6 +56,12 @@ class CNN_LSTM_IDS(nn.Module):
         )
 
         lstm_out_dim = lstm_hidden * (2 if bidirectional else 1)
+        self.attention_score_net = nn.Sequential(
+            nn.Linear(lstm_out_dim, lstm_out_dim // 2),  # 可以用 lstm_out_dim // 2
+            nn.Tanh(),
+            nn.Linear(lstm_out_dim // 2, 1)
+        )
+
 
         # classifier
         self.classifier = nn.Sequential(
@@ -107,9 +113,20 @@ class CNN_LSTM_IDS(nn.Module):
         # to (B, L, feature)
         conc = conc.permute(0, 2, 1)  # (B, L, F)
         # LSTM: input (B, L, F)
-        lstm_out, (h_n, c_n) = self.lstm(conc)
-        # Option A: use last timestep
-        out = lstm_out[:, -1, :]     # (B, lstm_out_dim)
-        # Option B (alternative): global max/avg pool across time: torch.max(lstm_out,1)[0]
-        logits = self.classifier(out)  # (B, num_classes)
+
+        lstm_out, (h_n, c_n) = self.lstm(conc)  # lstm_out 的形状是 (batch, seq_len,lstm_out_dim)
+
+        attention_scores = self.attention_score_net(lstm_out)
+
+            # 2. 将分数转换为概率分布（权重）
+         # 使用 softmax 在 seq_len 维度 (dim=1) 上进行归一化
+         # attention_weights 形状为 (batch, seq_len, 1)
+
+        attention_weights = F.softmax(attention_scores, dim=1)
+
+        # 3. 计算加权和，得到上下文向量
+        # (batch, seq_len, lstm_out_dim) * (batch, seq_len, 1) -> (batch, seq_len,       lstm_out_dim) (逐元素相乘)
+        # 然后在 seq_len 维度 (dim=1) 上求和 -> (batch, lstm_out_dim)
+        context_vector = torch.sum(lstm_out * attention_weights, dim=1)
+        logits = self.classifier(context_vector)  # (B, num_classes)
         return logits

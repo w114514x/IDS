@@ -135,8 +135,8 @@ if __name__ == "__main__":
 
     csv_path = r"/IDS/UNSW-NB15/UNSW_NB15_training-set.csv"
     batch_size = 512
-    num_epochs = 100
-    lr = 0.01
+    num_epochs = 200
+    lr = 0.005
     grad_clip = 1.0
     num_workers = 2
 

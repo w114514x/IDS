@@ -181,7 +181,7 @@ attack_data = response.json()
 python train.py --batch_size 256 --learning_rate 0.001 --epochs 100
 
 # 查看 TensorBoard
-tensorboard --logdir=v1/logs
+tensorboard --logdir=v1/logs.txt.txt
 ```
 
 ---
